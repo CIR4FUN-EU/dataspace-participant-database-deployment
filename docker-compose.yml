@@ -1,0 +1,58 @@
+# Cir4Fun onboarding application: the application and its own PostgreSQL database.
+#
+#   docker compose up -d             start (the first time it downloads the images)
+#   docker compose ps                status (wait until both services are "healthy")
+#   docker compose logs -f app       application logs
+#   docker compose down              stop (your data is kept) 
+#   docker compose pull              download a newer version, then run "up -d" again
+#   docker compose down -v           stop and DELETE all your data
+#
+# Settings come from the file .env (copy .env.example to .env and fill it in).
+# Then open http://localhost:8000 (or the APP_PORT you chose).   
+
+name: c4f_onboarding_deployment
+
+services:
+
+  db:
+    image: postgres:16-alpine          
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in .env}
+      POSTGRES_USER: ${DB_USER:?Set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - c4f_data:/var/lib/postgresql/data
+    # No ports: only the application can reach the database.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    image: ghcr.io/cir4fun-eu/c4f-onboarding:1.0.0
+    depends_on:
+      db:
+        condition: service_healthy     # the application sets up the database on start-up
+    environment:
+      DB_HOST: db                     
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      PARTY_CODE: ${PARTY_CODE:?Set PARTY_CODE in .env}
+      PARTY_NAME: ${PARTY_NAME:?Set PARTY_NAME in .env}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"   # reachable from this computer only
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  c4f_data:
